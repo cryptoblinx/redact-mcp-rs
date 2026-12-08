@@ -68,11 +68,8 @@ pub fn redact_text(text: &str, ceiling: Level) -> Redacted {
         }
     };
 
+    // UUIDs before phones: the phone regex can eat digit runs inside UUID tokens.
     let (mut out, emails) = count_replace(&EMAIL, slice, "[EMAIL]");
-    let (next, phones) = count_replace(&PHONE, &out, "[PHONE]");
-    out = next;
-    let (next, amounts) = count_replace(&MONEY, &out, "[AMOUNT]");
-    out = next;
     let uuids = if ceiling.mask_uuids() {
         let (next, n) = count_replace(&UUID, &out, "[UUID]");
         out = next;
@@ -80,6 +77,10 @@ pub fn redact_text(text: &str, ceiling: Level) -> Redacted {
     } else {
         0
     };
+    let (next, phones) = count_replace(&PHONE, &out, "[PHONE]");
+    out = next;
+    let (next, amounts) = count_replace(&MONEY, &out, "[AMOUNT]");
+    out = next;
 
     if out.chars().count() > MAX_OUTPUT_CHARS {
         let end = out
@@ -120,6 +121,17 @@ mod tests {
         assert!(r.text.contains("[UUID]"));
         assert!(!r.text.contains("jane@acme.com"));
         assert!(!r.text.contains("8d6e1f0a-4a57-4c3b-9f0e-2b1c3d4e5f60"));
+    }
+
+    #[test]
+    fn public_masks_uuid_before_phone_digits() {
+        // Digit-heavy UUID must not be partially eaten by the phone regex.
+        let text = "id 550e8400-e29b-41d4-a716-446655440000";
+        let r = redact_text(text, Level::Public);
+        assert!(r.text.contains("[UUID]"));
+        assert!(!r.text.contains("550e8400"));
+        assert!(!r.text.contains("[PHONE]"));
+        assert_eq!(r.uuids, 1);
     }
 
     #[test]
